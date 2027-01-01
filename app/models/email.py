@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Integer, DateTime, JSON, ForeignKey, Boolean, Sequence, func, FetchedValue
+from sqlalchemy import Column, String, Integer, DateTime, JSON, Sequence, func, FetchedValue
 from sqlalchemy.orm import relationship
 from app.database import Base
 

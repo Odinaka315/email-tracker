@@ -31,7 +31,7 @@ class RedisPubSubManager:
             )
             await self.redis.ping()
             self.is_connected = True
-            logger.info(f"Connected to Redis at {settings.REDIS_URL}")
+            logger.info("Connected to Redis")
             
             # Start background subscriber
             self.pubsub = self.redis.pubsub()

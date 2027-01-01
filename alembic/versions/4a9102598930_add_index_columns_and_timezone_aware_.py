@@ -20,6 +20,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+    if op.get_bind().dialect.name != "postgresql":
+        return _upgrade_other()
+
     # --- click_events ---
     op.execute("CREATE SEQUENCE IF NOT EXISTS click_events_index_seq")
     op.add_column('click_events', sa.Column('index', sa.Integer(), server_default=sa.text("nextval('click_events_index_seq')"), nullable=False))
@@ -69,6 +72,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
+    if op.get_bind().dialect.name != "postgresql":
+        return _downgrade_other()
+
     # --- tracked_emails ---
     op.drop_constraint('uq_tracked_emails_index', 'tracked_emails', type_='unique')
     op.alter_column('tracked_emails', 'updated_at',
@@ -108,3 +114,18 @@ def downgrade() -> None:
     op.drop_column('click_events', 'index')
     op.execute("DROP SEQUENCE IF EXISTS click_events_index_seq")
 
+
+
+def _upgrade_other() -> None:
+    """SQLite has no sequences: add a nullable index column only."""
+    for table in ("click_events", "open_events", "tracked_emails"):
+        with op.batch_alter_table(table) as batch:
+            batch.add_column(sa.Column("index", sa.Integer(), nullable=True))
+            batch.create_unique_constraint(f"uq_{table}_index", ["index"])
+
+
+def _downgrade_other() -> None:
+    for table in ("tracked_emails", "open_events", "click_events"):
+        with op.batch_alter_table(table) as batch:
+            batch.drop_constraint(f"uq_{table}_index", type_="unique")
+            batch.drop_column("index")

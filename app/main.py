@@ -6,10 +6,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
+from fastapi.encoders import jsonable_encoder
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import init_db
+from app.security import is_valid_api_key
 from app.websockets.manager import ws_manager
 from app.websockets.redis_pubsub import redis_manager
 from app.api.v1 import api_v1_router
@@ -43,6 +45,9 @@ async def lifespan(app: FastAPI):
     # This prevents Render's "No open ports detected" timeout for slow DB cold-starts.
     db_task = asyncio.create_task(_background_init_db())
     
+    if not settings.API_KEY:
+        logger.warning("API_KEY is not set: private endpoints are open to anyone.")
+
     await redis_manager.connect()
     yield
     # Shutdown
@@ -90,7 +95,8 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     errors = exc.errors()
-    logger.warning(f"Validation error on {request.method} {request.url.path}: {errors}")
+    fields = [(err.get("loc"), err.get("type")) for err in errors]
+    logger.warning(f"Validation error on {request.method} {request.url.path}: {fields}")
 
     friendly_messages = []
     field_map = {
@@ -126,7 +132,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=422,
         content={
             "detail": friendly_detail,
-            "errors": errors,
+            "errors": jsonable_encoder(errors, custom_encoder={bytes: lambda _: "<binary>", Exception: str}),
         },
     )
 
@@ -137,14 +143,10 @@ async def global_exception_handler(request: Request, exc: Exception):
         f"CRITICAL 500 ERROR on {request.method} {request.url.path}: {exc}",
         exc_info=True,
     )
-    return JSONResponse(
-        status_code=500,
-        content={
-            "detail": "Internal Server Error",
-            "error_type": exc.__class__.__name__,
-            "message": str(exc),
-        },
-    )
+    content = {"detail": "Internal Server Error"}
+    if settings.DEBUG:
+        content.update(error_type=exc.__class__.__name__, message=str(exc))
+    return JSONResponse(status_code=500, content=content)
 
 
 # Configure CORS
@@ -154,8 +156,9 @@ if isinstance(origins, str):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins if "*" not in origins else ["*"],
-    allow_credentials=True,
+    allow_origins=["*"] if "*" in origins else origins,
+    # Never combine a wildcard origin with credentials
+    allow_credentials="*" not in origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -194,6 +197,11 @@ async def websocket_alerts_endpoint(
     Clients can connect with a specific sender/client_id to receive targeted alerts,
     or connect without client_id to receive all broadcast alerts.
     """
+    provided = websocket.headers.get("x-api-key") or websocket.query_params.get("api_key")
+    if not is_valid_api_key(provided):
+        await websocket.close(code=1008)
+        return
+
     await ws_manager.connect(websocket, client_id)
     try:
         # Send initial connection confirmation

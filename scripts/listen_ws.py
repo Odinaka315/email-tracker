@@ -5,6 +5,7 @@ Run:
 """
 import asyncio
 import json
+import os
 import sys
 import websockets
 
@@ -12,8 +13,10 @@ import websockets
 async def listen(sender_id: str = "default_sender"):
     uri = f"ws://localhost:8000/ws/alerts/{sender_id}"
     print(f"\n📡 Connecting to real-time WebSocket alert stream at: {uri}")
+    api_key = os.getenv("API_KEY")
+    headers = {"X-API-Key": api_key} if api_key else {}
     try:
-        async with websockets.connect(uri) as websocket:
+        async with websockets.connect(uri, additional_headers=headers) as websocket:
             print(f"✅ Connected! Waiting for email open events for sender: '{sender_id}'...\n")
             while True:
                 msg = await websocket.recv()
@@ -23,7 +26,7 @@ async def listen(sender_id: str = "default_sender"):
                     print(f"ℹ️  [SERVER]: {data.get('message')}")
                 elif event_type == "EMAIL_OPENED":
                     print("=" * 60)
-                    print(f"🚨 [EMAIL OPENED ALERT]!")
+                    print("🚨 [EMAIL OPENED ALERT]!")
                     print(f"   Recipient : {data.get('recipient_email')}")
                     print(f"   Subject   : {data.get('subject')}")
                     print(f"   Open Count: #{data.get('open_count')} (First Open: {data.get('is_first_open')})")

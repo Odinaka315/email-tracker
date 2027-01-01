@@ -57,6 +57,20 @@ Interactive API documentation will be available at:
 
 ---
 
+## 🔐 Authentication
+
+Set `API_KEY` to protect `/api/v1/emails`, `/api/v1/stats`, `/api/v1/devices` and `/ws/alerts`.
+Send it in the `X-API-Key` header. WebSocket clients that cannot set headers may use
+`?api_key=...` (note that query strings appear in access logs).
+The pixel, click, root and health endpoints stay public.
+
+## 🗄️ Existing databases
+
+The app creates missing tables on startup. To move to Alembic on a database created that way,
+run `alembic stamp head` once after the app has started, then use `alembic upgrade head`.
+
+---
+
 ## 📡 API Endpoints
 
 ### 1. Send a Tracked Email

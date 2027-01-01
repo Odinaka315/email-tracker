@@ -1,4 +1,14 @@
-import pytest
+import os
+
+# Set before the app is imported so tests never use real services or a local .env
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test_unused.db"
+os.environ["REDIS_ENABLED"] = "False"
+os.environ["API_KEY"] = ""
+os.environ["BREVO_API_KEY"] = ""
+os.environ["SENDER_EMAIL"] = "sender@example.com"
+os.environ["FIREBASE_CREDENTIALS_JSON"] = ""
+os.environ["FIREBASE_CREDENTIALS_PATH"] = "no-such-file.json"
+
 import pytest_asyncio
 from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
