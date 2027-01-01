@@ -4,7 +4,7 @@ import html
 import base64
 import secrets
 import urllib.parse
-from typing import Tuple, List, Optional
+from typing import List, Optional
 import httpx
 from fastapi import UploadFile, HTTPException
 from app.config import settings
@@ -23,7 +23,7 @@ def build_tracking_pixel_url(token: str, base_url: str = None) -> str:
     """
     Constructs the absolute URL for the 1x1 tracking GIF.
     """
-    host = base_url or settings.BASE_URL
+    host = base_url or settings.BASE_URL or "http://localhost:8000"
     return f"{host.rstrip('/')}{settings.API_V1_STR}/track/open/{token}.gif"
 
 
@@ -37,7 +37,7 @@ def generate_tracking_pixel_html(token: str, base_url: str = None) -> str:
         f'style="height:1px!important;width:1px!important;border-width:0!important;'
         f'margin-top:0!important;margin-bottom:0!important;margin-right:0!important;'
         f'margin-left:0!important;padding-top:0!important;padding-bottom:0!important;'
-        f'padding-right:0!important;padding-left:0!important;display:none!important;" />'
+        f'padding-right:0!important;padding-left:0!important;" />'
     )
 
 
@@ -90,7 +90,7 @@ def convert_text_to_html(
     paragraphs = re.split(r"\n\s*\n", escaped_text)
 
     html_paragraphs = []
-    host = (base_url or settings.BASE_URL).rstrip("/")
+    host = (base_url or settings.BASE_URL or "http://localhost:8000").rstrip("/")
 
     for p in paragraphs:
         p_clean = p.strip()
@@ -168,7 +168,7 @@ async def send_email_via_brevo(
     html_content: str,
     text_content: Optional[str] = None,
     sender_name: str = "Email Alerts",
-    sender_email: str = "nwolisaodinaka5@gmail.com",
+    sender_email: Optional[str] = None,
     attachments: Optional[List[UploadFile]] = None,
 ) -> dict:
     """
@@ -188,7 +188,7 @@ async def send_email_via_brevo(
 
     # Prepare payload
     payload = {
-        "sender": {"name": sender_name, "email": sender_email},
+        "sender": {"name": sender_name, "email": sender_email or settings.SENDER_EMAIL},
         "to": [{"email": recipient_email}],
         "subject": subject,
         "htmlContent": html_content,
@@ -209,7 +209,7 @@ async def send_email_via_brevo(
         if brevo_attachments:
             payload["attachment"] = brevo_attachments
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.post(brevo_url, headers=headers, json=payload)
 
     if response.status_code not in (200, 201, 202):

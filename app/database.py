@@ -5,27 +5,30 @@ from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base
 from app.config import settings
+from app.utils.db_sequences import ensure_index_sequences
 
 logger = logging.getLogger(__name__)
 
-# Engine configuration
-connect_args = {}
-if settings.DATABASE_URL.startswith("sqlite"):
-    connect_args["check_same_thread"] = False
-elif "asyncpg" in settings.DATABASE_URL:
-    # asyncpg requires SSL to be passed via connect_args, not the URL
-    ssl_ctx = ssl_module.create_default_context()
-    ssl_ctx.check_hostname = False
-    ssl_ctx.verify_mode = ssl_module.CERT_NONE
-    connect_args["ssl"] = ssl_ctx
-    # Increase the connection timeout for serverless DB cold starts (e.g. Neon)
-    connect_args["timeout"] = 60
+def build_connect_args(url: str) -> dict:
+    if url.startswith("sqlite"):
+        return {"check_same_thread": False}
+    if "asyncpg" not in url:
+        return {}
+    # Longer timeout for serverless database cold starts (e.g. Neon)
+    args = {"timeout": 60, "ssl": False}
+    if settings.DB_SSL:
+        ctx = ssl_module.create_default_context()
+        if not settings.DB_SSL_VERIFY:
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl_module.CERT_NONE
+        args["ssl"] = ctx
+    return args
+
 
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=False,
-    future=True,
-    connect_args=connect_args,
+    connect_args=build_connect_args(settings.DATABASE_URL),
     pool_pre_ping=True,
     pool_recycle=300,
     pool_timeout=30,
@@ -59,6 +62,7 @@ async def init_db(retries: int = 3, base_delay: float = 2.0) -> None:
             logger.info(f"Connecting to database (attempt {attempt}/{retries})...")
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
+                await conn.run_sync(ensure_index_sequences)
             logger.info("Database initialized successfully.")
             return
         except Exception as e:

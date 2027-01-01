@@ -59,7 +59,10 @@ class ConnectionManager:
                 dead_connections.append(connection)
 
         for dead in dead_connections:
-            self.disconnect(dead, client_id)
+            # A dead socket may be a "global" listener, not one of client_id's
+            for key, sockets in list(self.active_connections.items()):
+                if dead in sockets:
+                    self.disconnect(dead, key)
 
     async def broadcast(self, message: Dict[str, Any]):
         """

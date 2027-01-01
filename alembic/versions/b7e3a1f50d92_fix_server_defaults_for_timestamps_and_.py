@@ -24,6 +24,17 @@ def upgrade() -> None:
     # The original columns used Python-side defaults (datetime.utcnow) which never
     # created a database-level DEFAULT. We need them now because the models use server_default.
 
+    if op.get_bind().dialect.name != "postgresql":
+        for table, columns in (
+            ("tracked_emails", ("created_at", "updated_at")),
+            ("open_events", ("opened_at",)),
+            ("click_events", ("clicked_at",)),
+        ):
+            with op.batch_alter_table(table) as batch:
+                for column in columns:
+                    batch.alter_column(column, server_default=sa.func.current_timestamp())
+        return
+
     # --- tracked_emails: add DEFAULT now() to created_at and updated_at ---
     op.alter_column('tracked_emails', 'created_at',
                     server_default=sa.text('now()'))
@@ -49,6 +60,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Remove server defaults."""
+    if op.get_bind().dialect.name != "postgresql":
+        return
     op.alter_column('click_events', 'index', server_default=None)
     op.alter_column('open_events', 'index', server_default=None)
     op.alter_column('tracked_emails', 'index', server_default=None)

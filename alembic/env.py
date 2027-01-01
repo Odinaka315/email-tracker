@@ -9,9 +9,10 @@ from alembic import context
 
 # Import app configuration and models metadata
 from app.config import settings
-from app.database import Base
+from app.database import Base, build_connect_args
 import app.models.email  # noqa: F401
 import app.models.event  # noqa: F401
+import app.models.device  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -23,7 +24,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Set database URL dynamically from app settings (.env)
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# "%" is doubled for ConfigParser (URL-encoded passwords contain it)
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 # Model's MetaData object for 'autogenerate' support
 target_metadata = Base.metadata
@@ -71,6 +73,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=build_connect_args(settings.DATABASE_URL),
     )
 
     async with connectable.connect() as connection:

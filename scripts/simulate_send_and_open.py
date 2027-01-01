@@ -3,8 +3,10 @@ Simulation script: Registers an email for tracking, then simulates a recipient o
 Run:
     python scripts/simulate_send_and_open.py
 """
-import httpx
+import os
 import time
+
+import httpx
 
 BASE_URL = "http://localhost:8000"
 
@@ -12,7 +14,10 @@ BASE_URL = "http://localhost:8000"
 def run_simulation():
     print("\n🚀 Starting Email Open Tracking Simulation...")
 
-    with httpx.Client(base_url=BASE_URL) as client:
+    api_key = os.getenv("API_KEY")
+    headers = {"X-API-Key": api_key} if api_key else {}
+
+    with httpx.Client(base_url=BASE_URL, headers=headers) as client:
         # Step 1: Create tracked email
         print("\n1️⃣ Registering tracked email...")
         payload = {
@@ -33,7 +38,7 @@ def run_simulation():
         print(f"   ✅ Tracked Email ID: {email_data['id']}")
         print(f"   ✅ Tracking Token  : {token}")
         print(f"   ✅ Tracking Pixel  : {pixel_url}")
-        print(f"   ✅ Injected HTML preview:")
+        print("   ✅ Injected HTML preview:")
         print(f"      {email_data['injected_html']}")
 
         # Wait a moment

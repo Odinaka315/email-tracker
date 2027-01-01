@@ -34,11 +34,9 @@ def parse_user_agent(ua_string: str) -> Dict[str, Any]:
             "proxy_type": proxy_type,
         }
 
-    if (
-        "applemail" in ua_lower
-        or "mailprivacyprotection" in ua_lower
-        or ("mozilla/5.0" in ua_lower and "apple" in ua_lower and "mac os x 10_15_7" in ua_lower and "safari" not in ua_lower)
-    ):
+    # Apple's privacy proxy is reported to send a bare "Mozilla/5.0". A full macOS
+    # Apple Mail User-Agent is a real desktop client, not the proxy.
+    if ua_lower.strip() == "mozilla/5.0" or "mailprivacyprotection" in ua_lower:
         is_proxy = True
         proxy_type = "Apple Mail Privacy Protection (MPP)"
 

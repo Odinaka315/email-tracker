@@ -1,6 +1,7 @@
 import json
 import os
 from typing import List, Optional, Union
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,7 +12,12 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     HOST: str = "0.0.0.0"
     PORT: int = int(os.environ.get("PORT", 8000))
-    BASE_URL: str = "http://localhost:8000"
+    # Public URL used in pixel and click links. Render sets RENDER_EXTERNAL_URL itself.
+    BASE_URL: Optional[str] = None
+    RENDER_EXTERNAL_URL: Optional[str] = None
+
+    # Shared secret for the private endpoints. Unset = no authentication.
+    API_KEY: Optional[str] = None
 
     # CORS
     BACKEND_CORS_ORIGINS: Union[List[str], str] = ["*"]
@@ -43,12 +49,21 @@ class Settings(BaseSettings):
             v = v.replace("postgres://", "postgresql+asyncpg://", 1)
         elif v.startswith("postgresql://"):
             v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
-        # Strip SSL params from URL — they are passed via connect_args instead
-        import re
-        v = re.sub(r"[?&](ssl|sslmode)=[^&]*", "", v)
-        # Clean up leftover ? or & at the end
-        v = v.rstrip("?&")
+        # asyncpg rejects these libpq parameters. SSL is set in connect_args instead.
+        if v.startswith("postgresql+asyncpg://"):
+            parts = urlsplit(v)
+            query = [
+                (key, value)
+                for key, value in parse_qsl(parts.query, keep_blank_values=True)
+                if key not in ("ssl", "sslmode", "channel_binding")
+            ]
+            v = urlunsplit(parts._replace(query=urlencode(query)))
         return v
+
+    # Set DB_SSL False for a local Postgres without TLS.
+    DB_SSL: bool = True
+    # Verify the database server's certificate. Set False only for a self-signed one.
+    DB_SSL_VERIFY: bool = True
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -59,6 +74,9 @@ class Settings(BaseSettings):
 
     # Email Sending
     BREVO_API_KEY: Optional[str] = None
+    # Default "from" address. Must be a verified sender in Brevo.
+    SENDER_EMAIL: Optional[str] = None
+    MAX_ATTACHMENT_BYTES: int = 10 * 1024 * 1024
 
     model_config = SettingsConfigDict(
         env_file=".env",

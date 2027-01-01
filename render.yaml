@@ -9,6 +9,12 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
+      - key: API_KEY
+        sync: false
+      - key: SENDER_EMAIL
+        sync: false
+      - key: FIREBASE_CREDENTIALS_JSON
+        sync: false
       - key: REDIS_ENABLED
         value: "False"
       - key: DEBUG

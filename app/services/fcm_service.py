@@ -1,13 +1,16 @@
+import asyncio
 import os
 import json
 import logging
-from typing import Optional, Set
 import firebase_admin
 from firebase_admin import credentials, messaging
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.device import DeviceToken
 
 logger = logging.getLogger(__name__)
-
-TOKENS_FILE = "device_tokens.json"
 
 
 def init_firebase() -> bool:
@@ -44,44 +47,26 @@ def init_firebase() -> bool:
         return False
 
 
-def load_device_tokens() -> Set[str]:
-    """Loads all registered device tokens from disk."""
-    if os.path.exists(TOKENS_FILE):
-        try:
-            with open(TOKENS_FILE, "r") as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    return set(data)
-        except Exception as e:
-            logger.error(f"Error reading {TOKENS_FILE}: {e}")
-    return set()
-
-
-def register_device_token(token: str) -> bool:
-    """Adds a new FCM device token and persists it to disk."""
-    if not token or not isinstance(token, str):
-        return False
-
-    tokens = load_device_tokens()
-    if token in tokens:
-        return True
-
-    tokens.add(token)
+async def register_device_token(db: AsyncSession, token: str, platform: str) -> None:
+    """Adds or updates an FCM device token."""
+    await db.merge(DeviceToken(token=token, platform=platform))
     try:
-        with open(TOKENS_FILE, "w") as f:
-            json.dump(list(tokens), f, indent=2)
-        logger.info(f"FCM device token registered. Total active devices: {len(tokens)}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to write to {TOKENS_FILE}: {e}")
-        return False
+        await db.commit()
+    except IntegrityError:
+        # The same token was registered by a simultaneous request.
+        await db.rollback()
+
+
+async def count_device_tokens(db: AsyncSession) -> int:
+    return (await db.execute(select(func.count(DeviceToken.token)))).scalar_one()
 
 
 async def send_email_opened_push(
     recipient_email: str,
     subject: str,
     email_id: str,
-    open_count: int = 1,
+    open_count: int,
+    db: AsyncSession,
 ) -> int:
     """
     Sends an FCM push notification to all registered device tokens.
@@ -92,7 +77,7 @@ async def send_email_opened_push(
         logger.warning("FCM Push skipped: Firebase Admin is not initialized.")
         return 0
 
-    tokens = load_device_tokens()
+    tokens = (await db.execute(select(DeviceToken.token))).scalars().all()
     if not tokens:
         logger.info("FCM Push skipped: No registered device tokens.")
         return 0
@@ -125,7 +110,8 @@ async def send_email_opened_push(
                     ),
                 ),
             )
-            response = messaging.send(message)
+            # send() blocks, so keep it off the event loop
+            response = await asyncio.to_thread(messaging.send, message)
             logger.info(f"FCM push delivered to device: {response}")
             success_count += 1
         except messaging.UnregisteredError:
@@ -136,11 +122,7 @@ async def send_email_opened_push(
 
     # Remove expired or invalidated device tokens
     if dead_tokens:
-        remaining = tokens - set(dead_tokens)
-        try:
-            with open(TOKENS_FILE, "w") as f:
-                json.dump(list(remaining), f, indent=2)
-        except Exception as e:
-            logger.error(f"Error updating {TOKENS_FILE} after token cleanup: {e}")
+        await db.execute(delete(DeviceToken).where(DeviceToken.token.in_(dead_tokens)))
+        await db.commit()
 
     return success_count

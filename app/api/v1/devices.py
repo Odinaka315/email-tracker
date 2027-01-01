@@ -1,28 +1,24 @@
-import logging
-from fastapi import APIRouter
-from app.schemas.device import DeviceRegistrationRequest, DeviceRegistrationResponse
-from app.services.fcm_service import register_device_token, load_device_tokens
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 
-logger = logging.getLogger(__name__)
+from app.database import get_db
+from app.schemas.device import DeviceRegistrationRequest, DeviceRegistrationResponse
+from app.services.fcm_service import count_device_tokens, register_device_token
 
 router = APIRouter(prefix="/devices", tags=["Devices & Push Notifications"])
 
 
 @router.post("/register", response_model=DeviceRegistrationResponse)
-async def register_device(payload: DeviceRegistrationRequest):
+async def register_device(
+    payload: DeviceRegistrationRequest, db: AsyncSession = Depends(get_db)
+):
     """
     Registers a mobile device FCM push token.
     Enables background push notifications when tracked emails are opened.
     """
-    success = register_device_token(payload.device_token)
-    active_count = len(load_device_tokens())
-
+    await register_device_token(db, payload.device_token, payload.platform)
     return DeviceRegistrationResponse(
-        success=success,
-        message=(
-            "Device token registered successfully for push notifications."
-            if success
-            else "Failed to register device token."
-        ),
-        active_devices_count=active_count,
+        success=True,
+        message="Device token registered successfully for push notifications.",
+        active_devices_count=await count_device_tokens(db),
     )
